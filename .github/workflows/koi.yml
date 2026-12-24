@@ -1,4 +1,4 @@
-name: GitHub Koi
+name: GitHub Koi Pond
 
 on:
   schedule:
@@ -11,24 +11,54 @@ on:
 permissions:
   contents: write
 
-concurrency: github-koi
+concurrency:
+  group: github-koi-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   generate-koi:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Checkout profile repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
-      - name: Generate koi
-        uses: yalongwastaken/git-koi@7305e9b1fadee6f43d3b4fa543a25d4cde79856e # v1.0.2
+      - name: Checkout custom koi engine
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          login: calltekk
-          body: white
-          output-dir: koi
+          repository: calltekk/git-koi
+          ref: 1ce41491f65c65ce759d5bcbebcf2776239a228a
+          path: .koi-engine
+          persist-credentials: false
 
-      - name: Commit updated koi
+      - name: Build Rust engine
+        working-directory: .koi-engine
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 build --release --locked
+
+      - name: Collect GitHub activity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .koi-engine/target/release/git-koi collect \
+            calltekk \
+            --output "$RUNNER_TEMP/koi-snapshot.json"
+
+      - name: Render animated pond
+        run: |
+          .koi-engine/target/release/git-koi render \
+            "$RUNNER_TEMP/koi-snapshot.json" \
+            --output-dir "$RUNNER_TEMP/koi-output" \
+            --body white \
+            --size 640x256 \
+            --scale 1 \
+            --environment water
+
+          mkdir -p koi
+          cp "$RUNNER_TEMP/koi-output/koi.gif" koi/koi.gif
+
+      - name: Commit updated pond
         run: |
           git add koi/koi.gif
 
@@ -39,5 +69,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git commit -m "chore: update GitHub koi"
+          git commit -m "chore: update animated koi pond"
           git push
